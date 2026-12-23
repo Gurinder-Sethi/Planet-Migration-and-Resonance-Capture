@@ -4,3 +4,5 @@ orbit
 *.csv
 output/
 main
+.venv/
+__pycache__/
