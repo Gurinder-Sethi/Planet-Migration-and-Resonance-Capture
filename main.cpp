@@ -3,6 +3,7 @@
 #include <iomanip>
 #include <vector>
 #include <algorithm>
+#include <fstream>
 using namespace std;
 
 constexpr double PI = 3.14159265358979323846;
@@ -12,6 +13,8 @@ struct Body {
     double m;
     double x, y;
     double vx, vy;
+    double tau_a = INFINITY;
+    double tau_e = INFINITY;
 };
 
 struct Accel {
@@ -56,6 +59,37 @@ vector<Deriv> derivative(const vector<Body>& bodies) {
     for(size_t i = 0; i < n; i++){
         d[i] = {bodies[i].vx, bodies[i].vy, acc[i].ax, acc[i].ay};
     }
+
+    const Body& star = bodies[0];
+    for(size_t i = 1; i < n; i++){
+        const Body& p = bodies[i];
+        double rx = p.x - star.x;
+        double ry = p.y - star.y;
+        double vx = p.vx - star.vx;
+        double vy = p.vy - star.vy;
+
+        double ax_disk = 0.0;
+        double ay_disk = 0.0;
+
+        double inv_tau_a = 1.0 / p.tau_a;
+        ax_disk += -vx * 0.5 * inv_tau_a;
+        ay_disk += -vy * 0.5 * inv_tau_a;
+
+        double inv_tau_e = 1.0 / p.tau_e;
+        double r2 = rx * rx + ry * ry;
+        double rdotv = rx * vx + ry * vy;
+        double coeff_e = -2.0 * rdotv / r2 * inv_tau_e;
+        ax_disk += coeff_e * rx;
+        ay_disk += coeff_e * ry;
+
+        d[i].dvx += ax_disk;
+        d[i].dvy += ay_disk;
+
+        double mass_ratio = p.m / star.m;
+        d[0].dvx -= mass_ratio * ax_disk;
+        d[0].dvy -= mass_ratio * ay_disk;
+    }
+
     return d;
 }
 
@@ -66,6 +100,8 @@ void advance_state(const vector<Body>& base, const vector<Deriv>& k, double scal
         out[i].y = base[i].y + scale * k[i].dy;
         out[i].vx = base[i].vx + scale * k[i].dvx;
         out[i].vy = base[i].vy + scale * k[i].dvy;
+        out[i].tau_a = base[i].tau_a;
+        out[i].tau_e = base[i].tau_e;
     }
 }
 
@@ -91,25 +127,6 @@ void rk4_step(vector<Body> & bodies, double dt) {
         bodies[i].vx += c * (k1[i].dvx + 2.0 * k2[i].dvx + 2.0 * k3[i].dvx + k4[i].dvx);
         bodies[i].vy += c * (k1[i].dvy + 2.0 * k2[i].dvy + 2.0 * k3[i].dvy + k4[i].dvy);
     }
-}
-
-double energy (const vector<Body>& bodies) {
-    const size_t n = bodies.size();
-    double kinetic = 0.0;
-    double potential = 0.0;
-
-    for(size_t i = 0; i < n; i++){
-        double v2 = bodies[i].vx * bodies[i].vx + bodies[i].vy * bodies[i].vy;
-        kinetic += 0.5 * bodies[i].m * v2;
-
-        for(size_t j = i + 1; j < n; j++){
-            double dx = bodies[j].x - bodies[i].x;
-            double dy = bodies[j].y - bodies[i].y;
-            double r = hypot(dx, dy);
-            potential -= G * bodies[i].m * bodies[j].m / r;
-        }
-    }
-    return kinetic + potential;
 }
 
 void center_of_mass_frame(vector<Body>& bodies) {
@@ -138,76 +155,201 @@ void center_of_mass_frame(vector<Body>& bodies) {
     }
 }
 
-double run_earth_experiment(int steps_per_year, int years) {
-    const double m_earth = 3.003e-6;
-    const double r_earth = 1.0;
-    const double v_earth = sqrt(G * (1.0 + m_earth) / r_earth);
+double semimajor_axis(const Body& planet, const Body& star) {
+    double rx = planet.x - star.x;
+    double ry = planet.y - star.y;
+    double vx = planet.vx - star.vx;
+    double vy = planet.vy - star.vy;
+
+    double r = hypot(rx, ry);
+    double v2 = vx * vx + vy * vy;
+    double mu = G * (star.m + planet.m);
+
+    double inv_a = 2.0 / r - v2 / mu;
+    return 1.0 / inv_a;
+}
+
+double eccentricity(const Body& planet, const Body& star) {
+    double rx = planet.x - star.x;
+    double ry = planet.y - star.y;
+    double vx = planet.vx - star.vx;
+    double vy = planet.vy - star.vy;
+
+    double r = hypot(rx, ry);
+    double v2 = vx * vx + vy * vy;
+    double rdotv = rx * vx + ry * vy;
+    double mu = G * (star.m + planet.m);
+
+    double c1 = v2 / mu - 1.0 / r;
+    double c2 = rdotv / mu;
+    double ex = c1 * rx - c2 * vx;
+    double ey = c1 * ry - c2 * vy;
+
+    return hypot(ex, ey);
+}
+
+double total_angular_momentum(const vector<Body>& bodies) {
+    double L = 0.0;
+    for(const auto& b : bodies){
+        L += b.m * (b.x * b.vy - b.y * b.vx);
+    }
+    return L;
+}
+
+bool run_test_migration() {
+    const double m_star = 1.0;
+    const double m_p = 3.003e-6;
+    const double a0 = 1.0;
+    const double mu = G * (m_star + m_p);
+    const double v0 = sqrt(mu / a0);
 
     vector<Body> bodies = {
-        {1.0, 0.0, 0.0, 0.0, 0.0}, {m_earth, r_earth, 0.0, 0.0, v_earth}
+        {m_star, 0.0, 0.0, 0.0, 0.0, INFINITY, INFINITY}, {m_p, a0, 0.0, 0.0, v0, 2000.0, INFINITY}
     };
     center_of_mass_frame(bodies);
 
-    const double E0 = energy(bodies);
+    const int steps_per_year = 1000;
+    const int years = 2000;
     const double dt = 1.0 / steps_per_year;
-    double max_err = 0.0;
 
-    for(int year = 0; year < years; year++){
-        for(int step = 0; step < steps_per_year; step++){
-            rk4_step(bodies, dt);
-        }
-        double err = abs(energy(bodies) / E0 - 1.0);
-        max_err = max(max_err, err);
+    for(int step = 0; step < years * steps_per_year; step++){
+        rk4_step(bodies, dt);
     }
-    return max_err;
+
+    const double tol_pct = 1.0;
+    double a_final = semimajor_axis(bodies[1], bodies[0]);
+    double a_expected = a0 * exp(-1.0);
+    double rel_err = abs(a_final - a_expected) / a_expected * 100.0;
+    bool pass = (rel_err < tol_pct);
+
+    cout << "=== Test 1: Migration (a0 = 1 AU, tau_a = 2000 yr, t = 2000 yr) ===\n";
+    cout << fixed << setprecision(6);
+    cout << "a_final    = " << a_final << " AU\n";
+    cout << "a_expected = " << a_expected << " AU (rel error: " << setprecision(3) << rel_err << "%, tol: < " << tol_pct << "%)  [" << (pass ? "PASS" : "FAIL") << "]\n\n";
+
+    return pass;
 }
 
-double run_jupiter_saturn(int steps_per_orbit, int jup_orbits) {
+bool run_test_eccentricity_damping() {
+    const double m_star = 1.0;
+    const double m_p = 3.003e-6;
+    const double a0 = 1.0;
+    const double e0 = 0.05;
+    const double mu = G * (m_star + m_p);
+    
+    const double x0 = a0 * (1.0 - e0);
+    const double vy0 = sqrt(mu * (1.0 + e0) / (a0 * (1.0 - e0)));
+
+    vector<Body> bodies{
+        {m_star, 0.0, 0.0, 0.0, 0.0, INFINITY, INFINITY}, {m_p, x0, 0.0, 0.0, vy0, INFINITY, 1000.0}
+    };
+    center_of_mass_frame(bodies);
+
+    const double L0 = total_angular_momentum(bodies);
+    const int steps_per_year = 1000;
+    const int years = 1000;
+    const double dt = 1.0 / steps_per_year;
+
+    for(int step = 0; step < years * steps_per_year; step++){
+        rk4_step(bodies, dt);
+    }
+
+    const double tol_e_pct = 3.0;
+    const double tol_L = 1e-8;
+
+    double e_final = eccentricity(bodies[1], bodies[0]);
+    double e_expected = e0 * exp(-1.0);
+    double rel_err = abs(e_final - e_expected) / e_expected * 100;
+    double L_final = total_angular_momentum(bodies);
+    double L_rel_diff = abs(L_final - L0) / abs(L0);
+
+    bool pass_e = (rel_err < tol_e_pct);
+    bool pass_L = (L_rel_diff < tol_L);
+    bool pass = pass_e && pass_L;
+
+    cout << "=== Test 2: Eccentricity Damping (e0=0.05, tau_e=1000 yr, t=1000 yr) ===\n";
+    cout << fixed << setprecision(6);
+    cout << "e_final    = " << e_final << "\n";
+    cout << "e_expected = " << e_expected << " (rel error: " << setprecision(3) << rel_err << "%, tol: < " << tol_e_pct << "%)  [" << (pass_e ? "PASS" : "FAIL") << "]\n";
+    cout << scientific << setprecision(3);
+    cout << "|L/L0 - 1| = " << L_rel_diff << " (tol: < " << tol_L << ")  [" << (pass_L ? "PASS" : "FAIL") << "]\n";
+    cout << "Overall Test 2: [" << (pass ? "PASS" : "FAIL") << "]\n\n";
+
+    return pass;
+}
+
+void run_jupiter_saturn_migration() {
     const double m_star = 1.0;
 
     const double m_jup = 9.55e-4;
-    const double r_jup = 5.2;
-    const double v_jup = sqrt(G * (m_star + m_jup) / r_jup);
-
+    const double a_jup = 5.2;
+    const double v_jup = sqrt(G * (m_star + m_jup) / a_jup);
+    
     const double m_sat = 2.86e-4;
-    const double r_sat = 9.58;
-    const double v_sat = sqrt(G * (m_star + m_sat) / r_sat);
+    const double a_sat = 9.07;
+    const double v_sat = sqrt(G * (m_star + m_sat) / a_sat);
 
     vector<Body> bodies = {
-        {m_star, 0.0, 0.0, 0.0, 0.0}, {m_jup, r_jup, 0.0, 0.0, v_jup}, {m_sat, r_sat, 0.0, 0.0, v_sat}
+        {m_star, 0.0, 0.0, 0.0, 0.0, INFINITY, INFINITY}, {m_jup, a_jup, 0.0, 0.0, v_jup, INFINITY, 1000.0}, {m_sat, a_sat, 0.0, 0.0, v_sat, 100000.0, 1000.0}
     };
     center_of_mass_frame(bodies);
 
-    const double T_jup = 2.0 * PI * sqrt(r_jup * r_jup * r_jup / (G * (m_star + m_jup)));
-    const double dt = T_jup / steps_per_orbit;
-    const double E0 = energy(bodies);
-    double max_err = 0.0;
+    const double T_jup = 2.0 * PI * sqrt(a_jup * a_jup * a_jup / (G * (m_star + m_jup)));
+    const double dt = T_jup / 1000.0;
+    const double total_time = 60000.0;
+    const double output_interval = 50.0;
 
-    for(int orbit = 1; orbit <= jup_orbits; orbit++){
-        for(int step = 0; step < steps_per_orbit; step++){
-            rk4_step(bodies, dt);
+    ofstream csv("migration_raw.csv");
+    csv << "t,x0,y0,vx0,vy0,x1,y1,vx1,vy1,x2,y2,vx2,vy2\n";
+    csv << setprecision(12);
+
+    cout << "=== Jupiter + Saturn Migration (60,000 yr) ===\n";
+    cout << "t\ta1\ta2\te1\te2\tP2/P1\n";
+    cout << fixed << setprecision(5);
+
+    auto record_snapshot = [&](double t) {
+        double a1 = semimajor_axis(bodies[1], bodies[0]);
+        double a2 = semimajor_axis(bodies[2], bodies[0]);
+        double e1 = eccentricity(bodies[1], bodies[0]);
+        double e2 = eccentricity(bodies[2], bodies[0]);
+        double pratio = pow(a2 / a1, 1.5);
+
+        cout << setprecision(1) << t << "\t" << setprecision(5) << a1 << "\t" << a2 << "\t" << e1 << "\t" << e2 << "\t" << pratio << "\n";
+        csv << t;
+        for(const auto& b : bodies){
+            csv << "," << b.x << "," << b.y << "," << b.vx << "," << b.vy;
         }
-        double err = abs(energy(bodies) / E0 - 1.0);
-        max_err = max(max_err, err);
+        csv << "\n";
+    };
+
+    double t = 0.0;
+    double next_output = 0.0;
+    record_snapshot(t);
+    next_output += output_interval;
+
+    while(t < total_time){
+        rk4_step(bodies, dt);
+        t += dt;
+
+        if(t >= next_output - 0.5 * dt){
+            record_snapshot(t);
+            next_output += output_interval;
+        }
     }
-    return max_err;
+
+    csv.close();
+    cerr << " Saved raw positions and velocities to migration_raw.csv\n";
 }
 
 int main() {
-    cout << "=== 1. Earth RK4 Convergence (100 years) ===\n";
-    cout << scientific << setprecision(4);
+    bool test1_ok = run_test_migration();
+    bool test2_ok = run_test_eccentricity_damping();
 
-    vector<int> earth_steps = {50, 100, 200, 1000, 10000};
-    for(int steps : earth_steps){
-        double max_err = run_earth_experiment(steps, 100);
-        cout << "Steps/yr" << setw(6) << steps << "    |    Max |E/E0 - 1|: " << max_err << "\n";
+    if (!test1_ok || !test2_ok){
+        cerr << "Unit tests FAILED — aborting Jupiter + Saturn run.\n";
+        return 1;
     }
 
-    cout << "\n=== 2. Star + Jupiter + Saturn (10,000 Jupiter orbits) ===\n";
-    vector<int> js_steps = {50, 100, 150, 200, 300, 500, 1000};
-    for(int steps : js_steps){
-        double max_err = run_jupiter_saturn(steps, 10000);
-        cout << "Steps/orbit" << setw(4) << steps << "  |  Max |E/E0 - 1|: " << max_err << (max_err < 1e-6 ? "  [OK < 1e-6]" : "") << "\n";
-    }
+    run_jupiter_saturn_migration();
     return 0;
 }

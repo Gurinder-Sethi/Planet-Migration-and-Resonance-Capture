@@ -3,3 +3,4 @@ orbit
 *.o
 *.csv
 output/
+main
