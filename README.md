@@ -5,7 +5,7 @@
 **When an outer giant planet migrates inward through a protoplanetary disk, when does it lock into a 2:1 or 3:2 mean-motion resonance with an inner giant—and when does it sweep straight past?**
 
 ![Jupiter–Saturn Resonance Capture Map](figures/map.png)
-*Across a 42-run grid of Saturn migration timescales ($\tau_{a2}$) and mass ratios ($q = m_2 / m_1$), slower migration and heavier outer planets capture into the 2:1 resonance (top-right), faster migration skips into 3:2 (middle), and only the fastest, lightest cases ($\tau_{a2} = 3 \times 10^3\ \text{yr}$, $q \le 0.3$) pass through both. No runs were flagged unstable (all $e < 0.3$), likely because eccentricity damping scales with migration ($\tau_e = \tau_{a2} / 100$).*
+Across a 42-run grid of Saturn migration timescales ($\tau_{a2}$) and mass ratios ($q = m_2 / m_1$), slower migration and heavier outer planets capture into the 2:1 resonance (top-right), faster migration skips into 3:2 (middle), and only the fastest, lightest cases ($\tau_{a2} = 3 \times 10^3\ \text{yr}$, $q \le 0.3$) pass through both. No runs were flagged unstable (all $e < 0.3$), likely because eccentricity damping scales with migration ($\tau_e = \tau_{a2} / 100$).*
 
 ---
 
@@ -57,14 +57,14 @@ python -m pytest -v
 * **Independent cross-check against REBOUNDx (`rebound_check.py`):** Re-running the main 2:1 case ($\tau_{a2} = 10^5\ \text{yr}$, $\tau_e = 10^3\ \text{yr}$, $60{,}000\ \text{yr}$) with REBOUND (`ias15`) and REBOUNDx (`modify_orbits_forces`) initialized in the same star-centred frame gives agreement over the final 20% of the run to **0.004%** in mean $a_1$, **0.005%** in mean $a_2$, and **0.08°** in the $\phi_1$ libration centre, with capture times matching within the **50-year output spacing**. The tiny remaining difference comes from REBOUNDx applying `modify_orbits_forces` in Jacobi coordinates by default (vs. star-centred here) and using an adaptive 15th-order integrator (IAS15) vs. fixed-step RK4.
 
 ![C++ RK4 vs. REBOUNDx Comparison](figures/rebound_check.png)
-*An independent code (REBOUNDx with `ias15`) reproduces the same 2:1 capture, agreeing to 0.004–0.005% in final mean semimajor axes and 0.08° in the resonant libration centre.*
+An independent code (REBOUNDx with `ias15`) reproduces the same 2:1 capture, agreeing to 0.004–0.005% in final mean semimajor axes and 0.08° in the resonant libration centre.
 
 ---
 
 ## Results
 
 ![Jupiter–Saturn 2:1 Capture Time Series](figures/migration.png)
-*The period ratio stops at 2 and $\phi_1$ locks at about 9 kyr, confirming capture into the 2:1 resonance while both planets co-migrate inward together.*
+The period ratio stops at 2 and $\phi_1$ locks at about 9 kyr, confirming capture into the 2:1 resonance while both planets co-migrate inward together.
 
 * **Resonant lock ($\phi_1$):** During the first $\sim 1\ \text{kyr}$, $\phi_1 = 2\lambda_2 - \lambda_1 - \varpi_1$ circulates across $[-180^\circ, 180^\circ]$, then hovers loosely near $0^\circ$ until $\sim 9\ \text{kyr}$—right as $P_2 / P_1$ reaches $2.0$—when it snaps into tight libration for the rest of the run, showing that the planets are locked. Mean longitude $\lambda$ is used instead of the true geometric angle so that Keplerian speed variations on eccentric orbits do not mask the resonant phase.
 * **Co-migration and the $+15^\circ$ offset:** Once locked, Jupiter migrates inward from $5.2$ to $4.5\ \text{AU}$ despite having no migration force of its own, while both eccentricities settle at steady values ($e_1 \approx 0.025$) where resonant pumping balances disk damping. Because disk forces continuously remove angular momentum and damp eccentricities, $\phi_1$ shifts from the symmetric $0^\circ$ equilibrium to $\approx +15^\circ$ so the asymmetric gravitational tug at conjunction supplies a steady non-zero torque ($\propto \sin\phi_1$) transferring angular momentum out of Jupiter's orbit.
