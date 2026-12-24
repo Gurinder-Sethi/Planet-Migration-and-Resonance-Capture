@@ -4,6 +4,9 @@
 #include <vector>
 #include <algorithm>
 #include <fstream>
+#include <filesystem>
+#include <stdexcept>
+#include <string>
 using namespace std;
 
 constexpr double PI = 3.14159265358979323846;
@@ -278,43 +281,43 @@ bool run_test_eccentricity_damping() {
     return pass;
 }
 
-void run_jupiter_saturn_migration() {
+bool run_jupiter_saturn_migration(double tau_a2, double q, const string& out_path) {
     const double m_star = 1.0;
 
     const double m_jup = 9.55e-4;
     const double a_jup = 5.2;
     const double v_jup = sqrt(G * (m_star + m_jup) / a_jup);
     
-    const double m_sat = 2.86e-4;
+    const double m_sat = q * m_jup;
     const double a_sat = 9.07;
     const double v_sat = sqrt(G * (m_star + m_sat) / a_sat);
 
+    const double tau_e = tau_a2 / 100.0;
+
     vector<Body> bodies = {
-        {m_star, 0.0, 0.0, 0.0, 0.0, INFINITY, INFINITY}, {m_jup, a_jup, 0.0, 0.0, v_jup, INFINITY, 1000.0}, {m_sat, a_sat, 0.0, 0.0, v_sat, 100000.0, 1000.0}
+        {m_star, 0.0, 0.0, 0.0, 0.0, INFINITY, INFINITY}, {m_jup, a_jup, 0.0, 0.0, v_jup, INFINITY, tau_e}, {m_sat, a_sat, 0.0, 0.0, v_sat, tau_a2, tau_e}
     };
     center_of_mass_frame(bodies);
 
     const double T_jup = 2.0 * PI * sqrt(a_jup * a_jup * a_jup / (G * (m_star + m_jup)));
     const double dt = T_jup / 1000.0;
-    const double total_time = 60000.0;
-    const double output_interval = 50.0;
+    const double total_time = 0.6 * tau_a2;
+    const double output_interval = total_time / 2000.0;
 
-    ofstream csv("migration_raw.csv");
+    filesystem::path path(out_path);
+    if(!path.parent_path().empty()){
+        filesystem::create_directories(path.parent_path());
+    }
+
+    ofstream csv(out_path);
+    if (!csv.is_open()){
+        cerr << "Error: could not open output file: " << out_path << "\n";
+        return false;
+    }
     csv << "t,x0,y0,vx0,vy0,x1,y1,vx1,vy1,x2,y2,vx2,vy2\n";
     csv << setprecision(12);
 
-    cout << "=== Jupiter + Saturn Migration (60,000 yr) ===\n";
-    cout << "t\ta1\ta2\te1\te2\tP2/P1\n";
-    cout << fixed << setprecision(5);
-
     auto record_snapshot = [&](double t) {
-        double a1 = semimajor_axis(bodies[1], bodies[0]);
-        double a2 = semimajor_axis(bodies[2], bodies[0]);
-        double e1 = eccentricity(bodies[1], bodies[0]);
-        double e2 = eccentricity(bodies[2], bodies[0]);
-        double pratio = pow(a2 / a1, 1.5);
-
-        cout << setprecision(1) << t << "\t" << setprecision(5) << a1 << "\t" << a2 << "\t" << e1 << "\t" << e2 << "\t" << pratio << "\n";
         csv << t;
         for(const auto& b : bodies){
             csv << "," << b.x << "," << b.y << "," << b.vx << "," << b.vy;
@@ -338,18 +341,40 @@ void run_jupiter_saturn_migration() {
     }
 
     csv.close();
-    cerr << " Saved raw positions and velocities to migration_raw.csv\n";
+    cout << "Done: tau_a2= " << tau_a2 << " q=" << q << " -> " << out_path << "\n";
+    return true;
 }
 
-int main() {
-    bool test1_ok = run_test_migration();
-    bool test2_ok = run_test_eccentricity_damping();
+int main(int argc, char* argv[]) {
+    if(argc == 1){
+        bool test1_ok = run_test_migration();
+        bool test2_ok = run_test_eccentricity_damping();
+        if(!test1_ok || !test2_ok){
+            cerr << "Unit tests FAILED.\n";
+            return 1;
+        }
+        return 0;
+    }
 
-    if (!test1_ok || !test2_ok){
-        cerr << "Unit tests FAILED — aborting Jupiter + Saturn run.\n";
+    if(argc !=4){
+        cerr << "Usage\n" << "  " << argv[0] << "                     (run unit tests)\n" << "  " << argv[0] << " <tau_a2> <q> <out>  (run Jupiter + Saturn)\n";
         return 1;
     }
 
-    run_jupiter_saturn_migration();
-    return 0;
+    double tau_a2 = 0.0;
+    double q = 0.0;
+    try{
+        tau_a2 = stod(argv[1]);
+        q = stod(argv[2]);
+    } catch(const exception& e){
+        cerr << "Error passing arguments: " << e.what() << "\n";
+        return 1;
+    }
+
+    if(!isfinite(tau_a2) || tau_a2 <= 0.0 || !isfinite(q) || q <= 0){
+        cerr << "Error: tau_a2 and q must be positive finite numbers.\n";
+        return 1;
+    }
+
+    return run_jupiter_saturn_migration(tau_a2, q, argv[3]) ? 0 : 1;
 }

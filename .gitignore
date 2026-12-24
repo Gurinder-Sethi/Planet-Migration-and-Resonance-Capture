@@ -6,3 +6,7 @@ output/
 main
 .venv/
 __pycache__/
+runs/
+!tests/*.csv
+!tests/data/*.csv
+.pytest_cache/
