@@ -5,7 +5,7 @@
 **When an outer giant planet migrates inward through a protoplanetary disk, when does it lock into a 2:1 or 3:2 mean-motion resonance with an inner giant—and when does it sweep straight past?**
 
 ![Jupiter–Saturn Resonance Capture Map](figures/map.png)
-Across a 42-run grid of Saturn migration timescales ($\tau_{a2}$) and mass ratios ($q = m_2 / m_1$), slower migration and heavier outer planets capture into the 2:1 resonance (top-right), faster migration skips into 3:2 (middle), and only the fastest, lightest cases ($\tau_{a2} = 3 \times 10^3\ \text{yr}$, $q \le 0.3$) pass through both. No runs were flagged unstable (all $e < 0.3$), likely because eccentricity damping scales with migration ($\tau_e = \tau_{a2} / 100$).*
+Across a 42-run grid of Saturn migration timescales ($\tau_{a2}$) and mass ratios ($q = m_2 / m_1$), slower migration and heavier outer planets capture into the 2:1 resonance (top-right), faster migration skips into 3:2 (middle), and only the fastest, lightest cases ($\tau_{a2} = 3 \times 10^3\ \text{yr}$, $q \le 0.3$) pass through both. No runs were flagged unstable (all $e < 0.3$), likely because eccentricity damping scales with migration ($\tau_e = \tau_{a2} / 100$).
 
 ---
 
@@ -27,6 +27,9 @@ python -m pytest -v
 ```
 
 *(Optional: reproduce the single-run time-series figure with `python plot_migration.py` and the REBOUNDx cross-check with `python rebound_check.py`.)*
+
+The FARGO3D configuration files (`.par` and `.cfg`) are saved in `fargo/`; copy the `.cfg` files into `planets/` and the `.par` files into `setups/fargo/` of a local [FARGO3D](https://github.com/FARGO3D/fargo3d) build, run `./fargo3d setups/fargo/fargo_jup_mig.par` and `./fargo3d setups/fargo/fargo_light_mig.par`, and plot the outputs with `python fargo/plot_density.py` and `python fargo/plot_orbit.py`.
+
 
 ---
 
@@ -72,10 +75,27 @@ The period ratio stops at 2 and $\phi_1$ locks at about 9 kyr, confirming captur
 
 ---
 
+## Gas-Disk Check with FARGO3D
+
+To connect the prescribed migration timescales in the $N$-body sweep to an actual gas disk, I ran the standard 2D isothermal `fargo` setup in [FARGO3D](https://github.com/FARGO3D/fargo3d) ($h = 0.05$, $\Sigma_0 = 6.4 \times 10^{-4}$, $\nu = 10^{-5}$, $384 \times 128$ polar grid), using $\mu = m_p / M_\star$ for the planet-to-star mass ratio (distinct from $q = m_2 / m_1$ above). I first ran a Jupiter-mass planet ($\mu = 10^{-3}$) held fixed for 50 orbits, and then ran both Jupiter ($\mu = 10^{-3}$, 9m 30s wall time) and a lighter planet ($\mu = 3 \times 10^{-5}$, 6m 29s wall time) free to migrate for 200 orbits on a single CPU core.
+
+The fixed run reproduces the expected inner and outer spiral density wakes and a deep annular gap around $r = 1$. In the migrating runs, Jupiter moves inward to $a_{\text{final}} = 0.7646\,r_0$ with a second-half fitted timescale of $\tau_a \approx 968$ orbits, while the light planet moves to $a_{\text{final}} = 0.9774\,r_0$ with $\tau_a \approx 8{,}818$ orbits.
+
+In linear Type I theory (Tanaka et al. 2002), the migration timescale scales inversely with planet mass ($\tau_a \propto \mu^{-1}$), so the $33\times$ lighter embedded planet naturally migrates much more slowly. By contrast, linear Type I scaling would predict Jupiter to migrate $\sim 33\times$ faster ($\tau_a \sim 265$ orbits); Jupiter's slower measured rate shows the gap depleting the torque-driving gas in the gap-opening (Type II-like) regime, though it is still much faster than the classic viscous timescale ($r^2 / \nu = 10^5$ code units $\approx 16{,}000$ orbits). These values are rough estimates: $\tau_a$ is fitted over the second half only, Jupiter's migration is still slowing down at 200 orbits, the runs use a single resolution in 2D isothermal gas, and starting at full mass (`MassTaper = 0`) causes the outward start-up bump over the first $\sim 8$ orbits. Even with those limits, the check shows where the prescribed $\tau_a$ values in the $N$-body sweep come from, and that in a real disk they depend strongly on planet mass and gap opening.
+
+![FARGO3D Gas Surface Density](figures/fargo_density.png)
+Gas surface density after 50 orbits with a fixed Jupiter-mass planet ($\mu = 10^{-3}$) at $r = 1$, showing the carved gap and inner/outer spiral density waves.
+
+![FARGO3D Planet Migration](figures/fargo_migration.png)
+Gas-driven orbital evolution over 200 orbits for Jupiter ($\mu = 10^{-3}$, $\tau_a \approx 968$ orbits) and a light planet ($\mu = 3 \times 10^{-5}$, $\tau_a \approx 8{,}818$ orbits), showing the initial `MassTaper = 0` start-up bump and the contrast between gap-opening (Type II-like) migration and embedded Type I drift.
+
+
+---
+
 ## Limitations
 
 * **Prescribed disk forces:** Migration and damping are imposed analytically by hand, so the disk cannot respond to the planets (no gap opening, shared gap, or torque saturation).
-* **No outward migration reversal:** Because the gas is not evolved hydrodynamically, this setup cannot produce the outward migration reversal of the Grand Tack scenario (Masset & Snellgrove 2001), which requires full 2D/3D gas simulations with codes such as FARGO3D.
+* **No outward migration reversal:** Because the $N$-body runs do not evolve the gas hydrodynamically—and the FARGO3D check models only a single planet—this repository cannot test the two-planet outward migration reversal of the Grand Tack scenario (Masset & Snellgrove 2001).
 * **Simplified geometry and initial conditions:** The model is strictly coplanar (2D), starts all runs from the same initial orbital phases, and fixes $\tau_e = \tau_{a2} / 100$.
 * **Coarse parameter grid:** The $7 \times 6$ sweep resolves the main regime boundaries but not fine structure near the transitions.
 
@@ -88,3 +108,6 @@ The period ratio stops at 2 and $\phi_1$ locks at about 9 kyr, confirming captur
 * **Lee, M. H., & Peale, S. J. (2002).** Dynamics and origin of the 2:1 orbital resonances of the GJ 876 planets. *ApJ*, 567(1), 596–609.
 * **Rein, H., & Liu, S.-F. (2012).** REBOUND: an open-source multi-purpose N-body code for collisional dynamics. *A&A*, 537, A128.
 * **Tamayo, D., Rein, H., Shi, P., & Hernandez, D. M. (2020).** REBOUNDx: a library for adding conservative and dissipative forces to otherwise symplectic N-body integrations. *MNRAS*, 491(2), 2885–2901.
+* **Tanaka, H., Takeuchi, T., & Ward, W. R. (2002).** Three-dimensional interaction between a planet and an isothermal gaseous disk. I. Corotation and Lindblad torques and planet migration. *ApJ*, 565(2), 1257–1274.
+* **Benítez-Llambay, P., & Masset, F. S. (2016).** FARGO3D: A new GPU-oriented MHD code. *ApJS*, 223(1), 11.
+
